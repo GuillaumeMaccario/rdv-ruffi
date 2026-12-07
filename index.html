@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RDV médicaux – CENTRE RUFFI</title>
+<style>
+:root{--bg:#f6f7f9;--fg:#1a1d21;--card:#fff;--bd:#d9dde3;--ac:#0b6e4f;--mu:#6b7280}
+@media (prefers-color-scheme:dark){:root{--bg:#14171a;--fg:#eceff3;--card:#1e2226;--bd:#333a41;--ac:#3fb58a;--mu:#9aa3ad}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:18px/1.4 system-ui,-apple-system,sans-serif;padding:20px;user-select:none}
+main{max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
+h1{font-size:22px;margin:0}
+textarea{width:100%;min-height:160px;font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px;outline:0;resize:vertical;user-select:text}
+button{font:inherit;font-weight:600;border:1px solid var(--bd);background:var(--card);color:var(--fg);border-radius:12px;padding:14px;width:100%;cursor:pointer}
+button.p{background:var(--ac);color:#fff;border-color:var(--ac)}
+button.rec{background:#c0392b;color:#fff;border-color:#c0392b}
+.row{display:flex;gap:8px}
+label{display:flex;gap:8px;align-items:center;color:var(--mu);font-size:16px}
+#st{color:var(--mu);font-size:15px;min-height:22px;font-weight:500}
+.hint{color:var(--mu);font-size:14px;margin-top:-4px}
+#ticket{display:none}
+@media print{
+  @page{size:58mm auto;margin:0}
+  html,body{background:#fff!important;margin:0;padding:0;width:58mm}
+  main{display:none}
+  #ticket{
+    display:block;
+    width:52mm;
+    margin:0 auto;
+    padding:12mm 2mm 14mm 2mm;
+    color:#000!important;
+    font-family:Arial,Helvetica,sans-serif;
+  }
+  #ticket .hdr{
+    text-align:center;
+    border-bottom:1.5px solid #000;
+    padding-bottom:2.5mm;
+    margin-bottom:3mm;
+  }
+  #ticket .hdr-title{
+    font-size:15pt;
+    font-weight:900;
+    line-height:1.2;
+    color:#000!important;
+  }
+  #ticket .hdr-tel{
+    font-size:12pt;
+    font-weight:700;
+    line-height:1.3;
+    margin-top:1mm;
+    color:#000!important;
+  }
+  #ticket .body-rdv{
+    font-size:13pt;
+    font-weight:700;
+    line-height:1.35;
+    white-space:pre-wrap;
+    word-break:break-word;
+    color:#000!important;
+  }
+  #ticket .cut-space{
+    height:8mm;
+  }
+}
+</style>
+</head>
+<body>
+<main>
+<h1>RDV médicaux → imprimante</h1>
+<textarea id="tx" placeholder="Appuie sur Espace (ou clique sur Dicter) puis parle : « Lundi 12 décembre à 14h30 »"></textarea>
+<button id="mic" class="p">🎤 Dicter (ou touche Espace)</button>
+<div class="hint">Astuce : appuyez sur <b>Espace</b> (hors zone de texte) pour démarrer ou arrêter la dictée.</div>
+<label><input type="checkbox" id="auto" checked> Imprimer automatiquement chaque phrase dictée</label>
+<div class="row">
+<button id="pr">🖨️ Imprimer</button>
+<button id="cl">Effacer</button>
+</div>
+<div id="st">Prêt. Appuyez sur Espace ou cliquez sur « Dicter ».</div>
+</main>
+<div id="ticket"></div>
+<script>
+const $=id=>document.getElementById(id), st=m=>$('st').textContent=m;
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let rec=null, listening=false, queue=[], busy=false;
+
+function convertTimes(t){
+  const heuresMots={
+    'zéro':'0','zero':'0','une':'1','un':'1','deux':'2','trois':'3','quatre':'4','cinq':'5',
+    'six':'6','sept':'7','huit':'8','neuf':'9','dix':'10','onze':'11','douze':'12',
+    'treize':'13','quatorze':'14','quinze':'15','seize':'16','dix-sept':'17','dix sept':'17',
+    'dix-huit':'18','dix huit':'18','dix-neuf':'19','dix neuf':'19','vingt':'20',
+    'vingt et une':'21','vingt-et-une':'21','vingt et un':'21','vingt-et-un':'21',
+    'vingt-deux':'22','vingt deux':'22','vingt-trois':'23','vingt trois':'23'
+  };
+  const minutesMots={
+    'cinq':'05','dix':'10','quart':'15','et quart':'15','quinze':'15','vingt':'20',
+    'vingt-cinq':'25','vingt cinq':'25','demie':'30','demi':'30','et demie':'30','et demi':'30','trente':'30',
+    'trente-cinq':'35','trente cinq':'35','quarante':'40','quarante-cinq':'45','quarante cinq':'45',
+    'cinquante':'50','cinquante-cinq':'55','cinquante cinq':'55'
+  };
+
+  const hKeys=Object.keys(heuresMots).sort((a,b)=>b.length-a.length).join('|');
+  const mKeys=Object.keys(minutesMots).sort((a,b)=>b.length-a.length).join('|');
+
+  t=t.replace(/\bmidi(?:\s+(et\s+demie?|et\s+quart|\d{1,2}))?\b/gi,(_,m)=>{
+    if(!m) return '12h00';
+    const mLow=m.toLowerCase().trim();
+    const mm=minutesMots[mLow] || mLow.padStart(2,'0');
+    return '12h'+mm;
+  });
+  t=t.replace(/\bminuit(?:\s+(et\s+demie?|et\s+quart|\d{1,2}))?\b/gi,(_,m)=>{
+    if(!m) return '00h00';
+    const mLow=m.toLowerCase().trim();
+    const mm=minutesMots[mLow] || mLow.padStart(2,'0');
+    return '00h'+mm;
+  });
+
+  const reHeure=new RegExp('\\b('+hKeys+'|\\d{1,2})\\s*(?:heures?|h)\\s*(?:('+mKeys+'|\\d{1,2}))?(?=\\b|[^a-zA-Z0-9])','gi');
+  t=t.replace(reHeure,(_,h,m)=>{
+    const hLow=h.toLowerCase();
+    const hh=heuresMots[hLow] || h;
+    if(!m) return hh+'h';
+    const mLow=m.toLowerCase().trim();
+    const mm=minutesMots[mLow] || mLow.padStart(2,'0');
+    return hh+'h'+mm;
+  });
+
+  t=t.replace(/\b(\d{1,2})\s*h\s*(\d{2})\b/gi,'$1h$2');
+  t=t.replace(/\b(\d{1,2})\s*h\b/gi,'$1h');
+
+  return t;
+}
+
+function convertDates(t){
+  const jours={
+    'premier':'1','1er':'1','un':'1','deux':'2','trois':'3','quatre':'4','cinq':'5',
+    'six':'6','sept':'7','huit':'8','neuf':'9','dix':'10','onze':'11','douze':'12',
+    'treize':'13','quatorze':'14','quinze':'15','seize':'16','dix-sept':'17','dix sept':'17',
+    'dix-huit':'18','dix huit':'18','dix-neuf':'19','dix neuf':'19','vingt':'20',
+    'vingt et un':'21','vingt-et-un':'21','vingt-deux':'22','vingt deux':'22',
+    'vingt-trois':'23','vingt trois':'23','vingt-quatre':'24','vingt quatre':'24',
+    'vingt-cinq':'25','vingt cinq':'25','vingt-six':'26','vingt six':'26',
+    'vingt-sept':'27','vingt sept':'27','vingt-huit':'28','vingt huit':'28',
+    'vingt-neuf':'29','vingt neuf':'29','trente':'30','trente et un':'31','trente-et-un':'31'
+  };
+  const mois={
+    'janvier':'01','février':'02','fevrier':'02','mars':'03','avril':'04','mai':'05','juin':'06',
+    'juillet':'07','août':'08','aout':'08','septembre':'09','octobre':'10','novembre':'11','décembre':'12','decembre':'12'
+  };
+  const jKeys=Object.keys(jours).sort((a,b)=>b.length-a.length).join('|');
+  const mKeys=Object.keys(mois).join('|');
+
+  const reFull=new RegExp('\\b('+jKeys+'|\\d{1,2})\\s+('+mKeys+')(?:\\s+(\\d{4}))?\\b','gi');
+  t=t.replace(reFull,(_,j,m,a)=>{
+    const jLow=j.toLowerCase();
+    const num=(jours[jLow]||j).padStart(2,'0');
+    const mm=mois[m.toLowerCase()];
+    return num+'/'+mm+(a?'/'+a:'');
+  });
+
+  const reDayAfterWeek=new RegExp('\\b(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\\s+('+jKeys+')\\b','gi');
+  t=t.replace(reDayAfterWeek,(_,sem,j)=>sem+' '+jours[j.toLowerCase()]);
+
+  const reDayBeforeAt=new RegExp('\\b('+jKeys+')\\s+(?=à\\b)','gi');
+  t=t.replace(reDayBeforeAt,(_,j)=>jours[j.toLowerCase()]+' ');
+
+  return t;
+}
+
+function fmt(t){
+  t=convertTimes(t);
+  t=convertDates(t);
+  return t.replace(/\s+(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\b/gi,'\n$1')
+    .split('\n').map(l=>l.trim()).filter(Boolean)
+    .map(l=>l.charAt(0).toUpperCase()+l.slice(1)).join('\n');
+}
+
+function printText(t){
+  t=fmt(t.trim()); if(!t) return;
+  queue.push(t); if(!busy) next();
+}
+
+function next(){
+  if(!queue.length){busy=false;return}
+  busy=true;
+  const t=queue.shift();
+  const tk=$('ticket'); tk.innerHTML='';
+
+  const hdr=document.createElement('div');hdr.className='hdr';
+  const title=document.createElement('div');title.className='hdr-title';title.textContent='CENTRE RUFFI';
+  const tel=document.createElement('div');tel.className='hdr-tel';tel.textContent='04 91 62 48 74';
+  hdr.append(title,tel);
+
+  const b=document.createElement('div');b.className='body-rdv';b.textContent=t;
+  const cut=document.createElement('div');cut.className='cut-space';cut.innerHTML='&nbsp;';
+  tk.append(hdr,b,cut);
+  st('Impression…');
+  setTimeout(()=>{
+    window.print();
+    $('tx').value='';
+    st('Imprimé ✔ — Appuyez sur Espace pour le patient suivant.');
+    setTimeout(next,300);
+  },50);
+}
+
+$('pr').onclick=()=>printText($('tx').value);
+$('cl').onclick=()=>{$('tx').value='';st('Effacé.')};
+
+function updateUI(){
+  const btn=$('mic');
+  if(listening){
+    btn.textContent='🔴 Écoute en cours… (Espace ou clic pour arrêter)';
+    btn.className='rec';
+    st('Je t’écoute… Dictez les RDV du patient.');
+  } else {
+    btn.textContent='🎤 Dicter (ou touche Espace)';
+    btn.className='p';
+  }
+}
+
+if(SR){
+  rec=new SR();
+  rec.lang='fr-FR';
+  rec.interimResults=false;
+  rec.maxAlternatives=1;
+
+  rec.onstart=()=>{ listening=true; updateUI(); };
+  rec.onend=()=>{ listening=false; updateUI(); };
+  rec.onerror=e=>{
+    listening=false;
+    updateUI();
+    st(e.error==='not-allowed'
+      ? 'Micro bloqué : cliquez sur l’icône à gauche de l’adresse pour autoriser.'
+      : 'Erreur micro : '+e.error);
+  };
+  rec.onresult=e=>{
+    const raw=e.results[0][0].transcript;
+    const t=fmt(raw);
+    $('tx').value+=($('tx').value?'\n':'')+t;
+    if($('auto').checked){
+      printText(t);
+    } else {
+      st('Dictée terminée. Vérifiez ou cliquez sur Imprimer.');
+    }
+  };
+} else {
+  st('Reconnaissance vocale non supportée sur ce navigateur (utilisez Chrome ou Edge).');
+}
+
+function toggleMic(){
+  if(!rec){ st('Micro indisponible sur ce navigateur.'); return; }
+  if(listening){
+    try{ rec.stop(); }catch(_){}
+  } else {
+    try{ rec.start(); }catch(_){ st('Patientez ou cliquez à nouveau sur Dicter.'); }
+  }
+}
+
+$('mic').onclick=toggleMic;
+
+document.addEventListener('keydown',e=>{
+  if(e.code==='Space' && document.activeElement!==$('tx')){
+    e.preventDefault();
+    toggleMic();
+  }
+});
+</script>
+</body>
+</html>
