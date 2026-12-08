@@ -169,10 +169,11 @@ function convertDates(t){
 }
 
 function fmt(t){
+  t=t.replace(/([0-9a-zàâäéèêëîïôöùûüç])(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\b/gi,'$1\n$2');
+  t=t.replace(/(?:[,;.\n]\s*|\s+)(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\b/gi,'\n$1');
   t=convertTimes(t);
   t=convertDates(t);
-  return t.replace(/\s+(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\b/gi,'\n$1')
-    .split('\n').map(l=>l.trim()).filter(Boolean)
+  return t.split('\n').map(l=>l.trim()).filter(Boolean)
     .map(l=>l.charAt(0).toUpperCase()+l.slice(1)).join('\n');
 }
 
