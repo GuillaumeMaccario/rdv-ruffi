@@ -67,7 +67,7 @@ label{display:flex;gap:8px;align-items:center;color:var(--mu);font-size:16px}
 </head>
 <body>
 <main>
-<h1>RDV médicaux → imprimante</h1>
+<h1>RDV médicaux → imprimante <small style="font-size:12px;opacity:.5">v9.2</small></h1>
 <textarea id="tx" placeholder="Appuie sur Espace (ou clique sur Dicter) puis parle : « Lundi 12 décembre à 14h30 »"></textarea>
 <button id="mic" class="p">🎤 Dicter (ou touche Espace)</button>
 <div class="hint">Astuce : appuyez sur <b>Espace</b> (hors zone de texte) pour démarrer ou arrêter la dictée.</div>
@@ -76,7 +76,7 @@ label{display:flex;gap:8px;align-items:center;color:var(--mu);font-size:16px}
 <button id="pr">🖨️ Imprimer</button>
 <button id="cl">Effacer</button>
 </div>
-<div id="st">Prêt. Appuyez sur Espace ou cliquez sur « Dicter ».</div>
+<div id="st">Prêt (v9.2). Appuyez sur Espace ou cliquez sur « Dicter ».</div>
 </main>
 <div id="ticket"></div>
 <script>
@@ -116,7 +116,8 @@ function convertTimes(t){
     return '00h'+mm;
   });
 
-  const reHeure=new RegExp('\\b('+hKeys+'|\\d{1,2})\\s*(?:heures?|h)\\s*(?:('+mKeys+'|\\d{1,2}))?(?=\\b|[^a-zA-Z0-9])','gi');
+  // L'espace après "h/heures" n'est consommé QUE s'il y a des minutes derrière !
+  const reHeure=new RegExp('\\b('+hKeys+'|\\d{1,2})\\s*(?:heures?|h)(?:\\s+('+mKeys+'|\\d{1,2}))?(?=\\b|[^a-zA-Z0-9])','gi');
   t=t.replace(reHeure,(_,h,m)=>{
     const hLow=h.toLowerCase();
     const hh=heuresMots[hLow] || h;
@@ -169,10 +170,11 @@ function convertDates(t){
 }
 
 function fmt(t){
-  t=t.replace(/([0-9a-zàâäéèêëîïôöùûüç])(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\b/gi,'$1\n$2');
-  t=t.replace(/(?:[,;.\n]\s*|\s+)(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\b/gi,'\n$1');
   t=convertTimes(t);
   t=convertDates(t);
+  // Sépare chaque jour de la semaine sur une nouvelle ligne, même collé après une heure ou ponctuation
+  t=t.replace(/([0-9a-zàâäéèêëîïôöùûüç])(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\b/gi,'$1\n$2');
+  t=t.replace(/(?:[,;.\n]\s*|\s+)(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\b/gi,'\n$1');
   return t.split('\n').map(l=>l.trim()).filter(Boolean)
     .map(l=>l.charAt(0).toUpperCase()+l.slice(1)).join('\n');
 }
